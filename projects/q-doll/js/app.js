@@ -1306,7 +1306,7 @@ function initFly() {
       f.vx = Math.cos(a) * base;
       f.vy = Math.sin(a) * base;
     } else if (S.fly === 2) {
-      const k = 0.55 + hash(d.def.idx * 3.3 + i * 1.7 + 5) * 0.9;   // 均值 ~1
+      const k = 0.55 + ((i + 0.5) / n) * 0.9;   // 均匀铺开，均值严格 = 1
       f.sp = k;
       f.vx = Math.cos(a) * base * k;
       f.vy = Math.sin(a) * base * k;
