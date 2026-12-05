@@ -662,3 +662,84 @@ body.load-fail .ld-retry{ display:block; }
   cursor:pointer; transition:none;
 }
 .cand.on{ color:#fff; border-color:rgba(127,212,255,.6); background:rgba(127,212,255,.18); }
+
+/* ============================================================
+   下拉选择 / 折叠栏 / 分段按钮
+   ============================================================ */
+.sel{
+  flex:1 1 auto;
+  height:30px;
+  padding:0 26px 0 10px;
+  border-radius:9px;
+  border:1px solid rgba(255,255,255,.11);
+  color:#fff;
+  font-size:11.5px;
+  font-family:inherit;
+  -webkit-appearance:none;
+  appearance:none;
+  outline:none;
+  cursor:pointer;
+  background-color:rgba(255,255,255,.07);
+  background-image:
+    linear-gradient(45deg,transparent 50%,rgba(255,255,255,.55) 50%),
+    linear-gradient(135deg,rgba(255,255,255,.55) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 13px, calc(100% - 9px) 13px;
+  background-size:5px 5px, 5px 5px;
+  background-repeat:no-repeat;
+}
+.sel option{ background:#16202c; color:#fff; }
+
+.fold{
+  margin:8px 0 2px;
+  border-radius:10px;
+  background:rgba(255,255,255,.035);
+  border:1px solid rgba(255,255,255,.08);
+  overflow:hidden;
+}
+.fold summary{
+  list-style:none;
+  cursor:pointer;
+  padding:8px 12px;
+  font-size:10.5px;
+  letter-spacing:.12em;
+  color:rgba(255,255,255,.55);
+  display:flex; align-items:center; justify-content:space-between;
+  user-select:none;
+}
+.fold summary::-webkit-details-marker{ display:none; }
+.fold summary::after{ content:"\25be"; font-size:9px; opacity:.55; }
+.fold[open] summary::after{ content:"\25b4"; }
+.fold .row{ padding:0 12px; margin:6px 0; }
+.fold .row:last-child{ margin-bottom:10px; }
+.fold-hint{
+  flex:1 1 auto;
+  font-size:10.5px;
+  color:rgba(255,255,255,.38);
+  text-align:right;
+}
+.fold-hint.on{ color:rgba(150,255,214,.85); }
+
+.seg{
+  flex:1 1 auto;
+  display:flex;
+  border-radius:9px;
+  overflow:hidden;
+  border:1px solid rgba(255,255,255,.1);
+}
+.seg button{
+  flex:1 1 0;
+  height:28px;
+  border:0;
+  margin:0;
+  background:rgba(255,255,255,.04);
+  color:rgba(255,255,255,.5);
+  font-size:11px;
+  font-family:inherit;
+  cursor:pointer;
+  transition:none;
+}
+.seg button.on{
+  background:rgba(127,212,255,.22);
+  color:#fff;
+}
+.seg button + button{ border-left:1px solid rgba(255,255,255,.08); }

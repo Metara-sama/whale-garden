@@ -135,6 +135,51 @@
       </div>
     </section>
 
+    <!-- 屏保漂移 -->
+    <section class="sec">
+      <div class="sec-h"><span>屏保漂移</span><small>DVD 式</small></div>
+      <div class="row">
+        <label class="lbl">模式</label>
+        <select id="fly-mode" class="sel">
+          <option value="0">关闭</option>
+          <option value="1">随机方向 · 同速</option>
+          <option value="2">随机动量 · 不同速</option>
+          <option value="3">贪吃蛇队列</option>
+          <option value="4">全体同向</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="lbl">速度</label>
+        <input type="range" id="fly-speed" min="10" max="320" value="100"/>
+        <output id="fly-speed-o">100</output>
+      </div>
+      <details class="fold">
+        <summary>碰撞与质量</summary>
+        <div class="row">
+          <label class="lbl">碰撞</label>
+          <button id="fly-collide" class="switch" role="switch" aria-checked="false" aria-label="碰撞"><i></i></button>
+          <span class="fold-hint" id="collide-hint">无碰撞箱</span>
+        </div>
+        <div class="row">
+          <label class="lbl">质量</label>
+          <div class="seg" id="mass-seg">
+            <button data-v="volume" class="on">按体积</button>
+            <button data-v="uniform">统一</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 背景 -->
+    <section class="sec">
+      <div class="sec-h"><span>背景</span><small id="bg-name">壁纸</small></div>
+      <div class="row">
+        <button id="bg-upload" class="ghost-lg small">换背景图</button>
+        <button id="bg-reset" class="mini">默认</button>
+        <input type="file" id="file-bg" accept="image/*" hidden/>
+      </div>
+    </section>
+
     <!-- 3D 旋转 -->
     <section class="sec">
       <div class="sec-h"><span>3D</span><small>旋转 · 全局</small></div>
@@ -177,6 +222,5 @@
 <div id="hint">轻触任意处 · 让它们弹起来</div>
 
 <script type="module">import('./js/app.js?v=' + Date.now());</script>
-  <script src="../../assets/fullscreen.js"></script>
 </body>
 </html>

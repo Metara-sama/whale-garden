@@ -65,6 +65,11 @@ const S = {
   view: { s: 1, x: 0, y: 0 },
   playing: false,
   sel: null,
+  fly: 0,           // 屏保模式 0关闭 1同速 2动量 3贪吃蛇 4同向
+  flySpeed: 1,      // 速度倍率
+  flyCollide: false,
+  flyMass: 'volume',
+  bgUrl: '',
 };
 
 const STORE_KEY = 'dollWallpaper.v1';
@@ -81,6 +86,11 @@ try {
     autoRot: !!saved.autoRot,
     rotSpeed: saved.rotSpeed ?? 30,
     rotDir: saved.rotDir ?? 1,
+    fly: saved.fly ?? 0,
+    flySpeed: saved.flySpeed ?? 1,
+    flyCollide: !!saved.flyCollide,
+    flyMass: saved.flyMass || 'volume',
+    bgUrl: saved.bgUrl || '',
   });
 } catch (e) {/* noop */}
 const save = () => {
@@ -88,6 +98,8 @@ const save = () => {
     localStorage.setItem(STORE_KEY, JSON.stringify({
       bpm: S.bpm, elastic: S.elastic, depth: S.depth, audioGain: S.audioGain, roster: S.roster, custom: S.custom,
       yaw: S.yaw, autoRot: S.autoRot, rotSpeed: S.rotSpeed, rotDir: S.rotDir,
+      fly: S.fly, flySpeed: S.flySpeed, flyCollide: S.flyCollide, flyMass: S.flyMass,
+      bgUrl: S.bgUrl,
     }));
   } catch (e) {}
 };
@@ -446,6 +458,11 @@ async function loadAll() {
 
   await restoreCustom();
 
+  // 恢复屏保与背景
+  syncFlyUI();
+  applyBG(S.bgUrl || '');
+  if (S.fly > 0) initFly();
+
   // 启动后静默分析一次当前 BGM
   setTimeout(() => { analyzeBGM(true); }, 3500);
 
@@ -642,6 +659,7 @@ function syncActive() {
     if (!S.roster.includes(d.def.k)) d.root.visible = false;
   }
   placeDolls();
+  if (S.fly > 0) initFly();
   syncRosterUI();
   save();
 }
@@ -1120,6 +1138,80 @@ $('#scale').addEventListener('input', (e) => {
   setViewScale(e.target.value / 100);
 });
 
+/* ---- 屏保 / 背景 UI ---- */
+function syncFlyUI() {
+  const sel = $('#fly-mode');
+  if (sel) sel.value = String(S.fly);
+  const sp = $('#fly-speed');
+  if (sp) {
+    sp.value = Math.round(S.flySpeed * 100);
+    setFill(sp);
+  }
+  const spo = $('#fly-speed-o');
+  if (spo) spo.textContent = Math.round(S.flySpeed * 100);
+  const col = $('#fly-collide');
+  if (col) col.setAttribute('aria-checked', String(S.flyCollide));
+  const hint = $('#collide-hint');
+  if (hint) {
+    hint.textContent = S.flyCollide ? '真实弹性碰撞' : '无碰撞箱';
+    hint.classList.toggle('on', S.flyCollide);
+  }
+  const seg = $('#mass-seg');
+  if (seg) {
+    [...seg.children].forEach((c) => c.classList.toggle('on', c.dataset.v === S.flyMass));
+  }
+}
+
+$('#fly-mode').addEventListener('change', (e) => {
+  setFlyMode(+e.target.value);
+  syncFlyUI();
+});
+
+$('#fly-speed').addEventListener('input', (e) => {
+  S.flySpeed = (+e.target.value) / 100;
+  const o = $('#fly-speed-o');
+  if (o) o.textContent = e.target.value;
+  setFill(e.target);
+  save();
+});
+
+$('#fly-collide').addEventListener('click', (e) => {
+  S.flyCollide = !S.flyCollide;
+  e.currentTarget.setAttribute('aria-checked', String(S.flyCollide));
+  syncFlyUI();
+  save();
+});
+
+$('#mass-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  S.flyMass = b.dataset.v;
+  syncFlyUI();
+  save();
+});
+
+$('#bg-upload').addEventListener('click', () => $('#file-bg').click());
+
+$('#file-bg').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  try {
+    const url = await bgFileToData(f, 1600);
+    S.bgUrl = url;
+    applyBG(url);
+    save();
+  } catch (err) {
+    console.warn('bg fail', err);
+  }
+  e.target.value = '';
+});
+
+$('#bg-reset').addEventListener('click', () => {
+  S.bgUrl = '';
+  applyBG('');
+  save();
+});
+
 /* ---- BPM 自动识别 ---- */
 $('#detect-bpm').addEventListener('click', () => analyzeBGM(false));
 
@@ -1167,6 +1259,281 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.key === 'Escape') closePanel();
 });
+
+/* ---------------- 屏保漂移（DVD 式） ---------------- */
+
+const TRAIL = { pts: [], dist: [] };
+
+function worldBounds() {
+  const sc = S.view.s || 1;
+  const wx = world.position.x, wy = world.position.y;
+  return {
+    left: (-VW / 2 - wx) / sc,
+    right: (VW / 2 - wx) / sc,
+    bottom: (-VH / 2 - wy) / sc,
+    top: (VH / 2 - wy) / sc,
+  };
+}
+
+function dollH(d) { return d.baseScale * ((d.user && d.user.s) || 1); }
+function dollR(d) {
+  const h = dollH(d);
+  return d.is2D ? Math.max(h * 0.14, h * (d.imgW / d.imgH) * 0.5) : h * 0.34;
+}
+function flyBaseSpeed() { return VH * 0.26 * (S.flySpeed || 1); }
+
+function ensureFly(d) {
+  if (!d.fly) d.fly = { x: d.root.position.x, y: d.root.position.y, vx: 0, vy: 0, sp: 1 };
+  return d.fly;
+}
+
+function initFly() {
+  const n = active.length;
+  if (!n) return;
+  const base = flyBaseSpeed();
+  TRAIL.pts.length = 0;
+  TRAIL.dist.length = 0;
+
+  for (let i = 0; i < n; i++) {
+    const d = active[i];
+    const f = ensureFly(d);
+    f.x = d.root.position.x;
+    f.y = d.root.position.y;
+    const a = hash(d.def.idx * 7.7 + i * 3.1 + 11) * Math.PI * 2;
+
+    if (S.fly === 1) {
+      f.sp = 1;
+      f.vx = Math.cos(a) * base;
+      f.vy = Math.sin(a) * base;
+    } else if (S.fly === 2) {
+      const k = 0.55 + hash(d.def.idx * 3.3 + i * 1.7 + 5) * 0.9;   // 均值 ~1
+      f.sp = k;
+      f.vx = Math.cos(a) * base * k;
+      f.vy = Math.sin(a) * base * k;
+    } else if (S.fly === 4) {
+      f.sp = 1;
+      f.vx = Math.cos(0.62) * base;
+      f.vy = Math.sin(0.62) * base;
+    } else {
+      f.sp = 1;
+      f.vx = Math.cos(a) * base;
+      f.vy = Math.sin(a) * base;
+    }
+  }
+
+  if (S.fly === 3) seedTrail();
+}
+
+/** 贪吃蛇：从头往后铺一条直线轨迹，开局就成队 */
+function seedTrail() {
+  const n = active.length;
+  if (!n) return;
+  const hf = ensureFly(active[0]);
+  const sp = Math.hypot(hf.vx, hf.vy) || 1;
+  const ux = hf.vx / sp, uy = hf.vy / sp;
+  const spacing = VH * 0.20;
+  const total = n * spacing + 260;
+  const K = 48;
+
+  for (let k = 0; k <= K; k++) {
+    const back = total - (k / K) * total;   // k=0 尾 -> k=K 头
+    TRAIL.pts.push({ x: hf.x - ux * back, y: hf.y - uy * back });
+    TRAIL.dist.push((k / K) * total);
+  }
+  for (let i = 1; i < n; i++) {
+    const d = active[i];
+    const f = ensureFly(d);
+    f.x = hf.x - ux * i * spacing;
+    f.y = hf.y - uy * i * spacing;
+  }
+}
+
+function sampleTrail(target) {
+  const pts = TRAIL.pts, dist = TRAIL.dist;
+  const last = dist.length - 1;
+  if (last < 0) return null;
+  if (target <= dist[0]) return { x: pts[0].x, y: pts[0].y };
+  if (target >= dist[last]) return { x: pts[last].x, y: pts[last].y };
+  let lo = 0, hi = last;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (dist[mid] <= target) lo = mid; else hi = mid;
+  }
+  const span = (dist[hi] - dist[lo]) || 1;
+  const t = (target - dist[lo]) / span;
+  return {
+    x: pts[lo].x + (pts[hi].x - pts[lo].x) * t,
+    y: pts[lo].y + (pts[hi].y - pts[lo].y) * t,
+  };
+}
+
+function resolveCollisions() {
+  const n = active.length;
+  const uni = S.flyMass === 'uniform';
+  for (let a = 0; a < n; a++) {
+    const A = active[a], fa = A.fly;
+    if (!fa) continue;
+    const ra = dollR(A);
+    const ma = uni ? 1 : Math.pow(dollH(A), 3);
+    for (let b = a + 1; b < n; b++) {
+      const B = active[b], fb = B.fly;
+      if (!fb) continue;
+      const dx = fb.x - fa.x, dy = fb.y - fa.y;
+      const dist = Math.hypot(dx, dy);
+      const rr = ra + dollR(B);
+      if (dist >= rr || dist < 0.0001) continue;
+
+      const nx = dx / dist, ny = dy / dist;
+      const ov = rr - dist;
+      const mb = uni ? 1 : Math.pow(dollH(B), 3);
+      const sum = ma + mb;
+
+      fa.x -= nx * ov * (mb / sum);
+      fa.y -= ny * ov * (mb / sum);
+      fb.x += nx * ov * (ma / sum);
+      fb.y += ny * ov * (ma / sum);
+
+      const rvx = fb.vx - fa.vx, rvy = fb.vy - fa.vy;
+      const vn = rvx * nx + rvy * ny;
+      if (vn < 0) {
+        const j = -2 * vn / (1 / ma + 1 / mb);   // e = 1，完全弹性
+        fa.vx -= j * nx / ma; fa.vy -= j * ny / ma;
+        fb.vx += j * nx / mb; fb.vy += j * ny / mb;
+      }
+    }
+  }
+}
+
+function stepSnake(dt, B, base) {
+  const n = active.length;
+  const head = active[0];
+  const hf = ensureFly(head);
+  const hr = dollR(head), hh = dollH(head);
+
+  const cur = Math.hypot(hf.vx, hf.vy);
+  if (cur > 0.0001) { const k = base / cur; hf.vx *= k; hf.vy *= k; }
+  else { hf.vx = base; hf.vy = 0; }
+
+  hf.x += hf.vx * dt;
+  hf.y += hf.vy * dt;
+  if (hf.x - hr < B.left) { hf.x = B.left + hr; hf.vx = Math.abs(hf.vx); }
+  if (hf.x + hr > B.right) { hf.x = B.right - hr; hf.vx = -Math.abs(hf.vx); }
+  if (hf.y < B.bottom) { hf.y = B.bottom; hf.vy = Math.abs(hf.vy); }
+  if (hf.y + hh > B.top) { hf.y = B.top - hh; hf.vy = -Math.abs(hf.vy); }
+
+  const pts = TRAIL.pts, dist = TRAIL.dist;
+  if (!pts.length) { pts.push({ x: hf.x, y: hf.y }); dist.push(0); return; }
+
+  const lastPt = pts[pts.length - 1];
+  const seg = Math.hypot(hf.x - lastPt.x, hf.y - lastPt.y);
+  if (seg > 1.5) {
+    pts.push({ x: hf.x, y: hf.y });
+    dist.push(dist[dist.length - 1] + seg);
+
+    const spacing = VH * 0.20;
+    const need = n * spacing + 420;
+    const cutAt = dist[dist.length - 1] - need;
+    let cut = 0;
+    while (cut < dist.length - 2 && dist[cut + 1] < cutAt) cut++;
+    if (cut > 0) { pts.splice(0, cut); dist.splice(0, cut); }
+  }
+
+  const spacing = VH * 0.20;
+  const dLast = dist[dist.length - 1];
+  for (let i = 1; i < n; i++) {
+    const p = sampleTrail(dLast - i * spacing);
+    if (p) { active[i].fly.x = p.x; active[i].fly.y = p.y; }
+  }
+
+  for (let i = 0; i < n; i++) {
+    active[i].root.position.x = active[i].fly.x;
+    active[i].root.position.y = active[i].fly.y;
+  }
+}
+
+function flyStep(dt) {
+  const n = active.length;
+  if (!n) return;
+  const B = worldBounds();
+  const base = flyBaseSpeed();
+
+  if (S.fly === 3) { stepSnake(dt, B, base); return; }
+
+  // 速度随滑块实时跟随（保留方向与个体倍率）
+  for (let i = 0; i < n; i++) {
+    const d = active[i];
+    const f = ensureFly(d);
+    const cur = Math.hypot(f.vx, f.vy);
+    const want = base * (f.sp || 1);
+    if (cur > 0.0001) {
+      const k = want / cur;
+      if (Math.abs(k - 1) > 0.0005) { f.vx *= k; f.vy *= k; }
+    } else {
+      const a = hash(d.def.idx * 7.7 + i * 3.1 + 11) * Math.PI * 2;
+      f.vx = Math.cos(a) * want;
+      f.vy = Math.sin(a) * want;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const d = active[i], f = d.fly;
+    const r = dollR(d), hh = dollH(d);
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    if (f.x - r < B.left) { f.x = B.left + r; f.vx = Math.abs(f.vx); }
+    if (f.x + r > B.right) { f.x = B.right - r; f.vx = -Math.abs(f.vx); }
+    if (f.y < B.bottom) { f.y = B.bottom; f.vy = Math.abs(f.vy); }
+    if (f.y + hh > B.top) { f.y = B.top - hh; f.vy = -Math.abs(f.vy); }
+  }
+
+  if (S.flyCollide) resolveCollisions();
+
+  for (let i = 0; i < n; i++) {
+    active[i].root.position.x = active[i].fly.x;
+    active[i].root.position.y = active[i].fly.y;
+  }
+}
+
+function setFlyMode(m) {
+  S.fly = m | 0;
+  if (S.fly > 0) {
+    initFly();
+  } else {
+    for (const d of dolls) d.fly = null;
+    placeDolls();
+  }
+  save();
+}
+
+/* ---------------- 背景 ---------------- */
+
+function applyBG(url) {
+  const bg = document.getElementById('bg');
+  if (!bg) return;
+  bg.style.backgroundImage = url ? 'url("' + url + '")' : '';
+  const nm = document.getElementById('bg-name');
+  if (nm) nm.textContent = url ? '自定义' : '壁纸';
+}
+
+function bgFileToData(file, maxW) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const sc = Math.min(1, maxW / img.naturalWidth);
+      const w = Math.max(1, Math.round(img.naturalWidth * sc));
+      const h = Math.max(1, Math.round(img.naturalHeight * sc));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      let url = c.toDataURL('image/jpeg', 0.82);
+      if (!url.startsWith('data:image/jpeg')) url = c.toDataURL('image/png');
+      resolve(url);
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 
 /* ---------------- BPM 自动识别 ---------------- */
 
@@ -1378,6 +1745,9 @@ function frame(now) {
   // Q弹波形
   updateSquash(dt);
 
+  // 屏保漂移
+  if (S.fly > 0) flyStep(dt);
+
   const beatFrac = S.playing ? clock.acc - Math.floor(clock.acc) : 0;
 
   // 全局自动旋转
@@ -1482,4 +1852,4 @@ async function boot() {
 boot();
 
 /* 调试挂钩 */
-window.__doll = { S, dolls, active, syncActive, toggleMember, buildRosterUI, addCustomImage, makeImageDoll, analyzeBGM, detectBPM, selectDoll, deselect, play, pause, setViewScale, setYaw, camera, renderer, scene };
+window.__doll = { S, dolls, active, syncActive, toggleMember, buildRosterUI, addCustomImage, makeImageDoll, analyzeBGM, detectBPM, selectDoll, deselect, setFlyMode, flyStep, initFly, applyBG, play, pause, setViewScale, setYaw, camera, renderer, scene };
