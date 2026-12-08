@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>GBA 简易模拟器 · Whale's Garden</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #070b10; color: #cfe3f2;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
+  #bar { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    background: linear-gradient(180deg, #0d1620, #0a1118); border-bottom: 1px solid #16222f; }
+  #bar h1 { font-size: 14px; font-weight: 600; margin: 0; color: #7fd7ff; letter-spacing: .5px; white-space: nowrap; }
+  #bar .sp { flex: 1; }
+  .btn { border: 1px solid #1e3a52; background: #10202e; color: #9fdcff; font-size: 13px;
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #16304a; }
+  .btn.main { background: #1b6ef3; border-color: #2f86ff; color: #fff; }
+  #stage { position: absolute; inset: 46px 0 0 0; display: flex; align-items: center; justify-content: center; }
+  #game { width: 100%; height: 100%; }
+  #hello { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; text-align: center; padding: 20px; pointer-events: none; }
+  #hello .big { font-size: 17px; color: #8fe3ff; }
+  #hello .small { font-size: 12px; color: #5f7d95; line-height: 1.9; }
+  #hello .drop { border: 2px dashed #1e3a52; border-radius: 14px; padding: 22px 30px; color: #527a96; font-size: 13px; }
+  body.drag #hello .drop { border-color: #2f86ff; color: #8fc9ff; }
+  #hello.hide { display: none; }
+  #err { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 90%;
+    background: #43141a; border: 1px solid #7a2630; color: #ffc4cb; font-size: 12px;
+    padding: 8px 14px; border-radius: 8px; display: none; }
+  body.playing #hello { display: none; }
+  @media (max-width: 640px) {
+    #bar h1 { font-size: 12px; }
+    .btn { padding: 6px 10px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <h1>GBA 简易模拟器</h1>
+    <span class="sp"></span>
+    <button class="btn main" id="pick">选择 ROM</button>
+    <button class="btn" id="fs">全屏</button>
+  </div>
+  <div id="stage">
+    <div id="game"></div>
+    <div id="hello">
+      <div class="big">把 .gba 文件拖进来，或点右上角「选择 ROM」</div>
+      <div class="drop">这里不放游戏文件，ROM 请自备</div>
+      <div class="small">
+        桌面：方向键移动 · Z=B · X=A · A/S=肩键 · 回车=START · Shift=SELECT<br>
+        手机：屏幕上的虚拟按键
+      </div>
+    </div>
+    <div id="err"></div>
+  </div>
+  <input type="file" id="file" accept=".gba,.gbc,.gb,.zip" style="display:none">
+
+<script>
+(function () {
+  var DATA = '../pocket/data/';
+  var started = false;
+  var fileEl = document.getElementById('file');
+  var errEl = document.getElementById('err');
+
+  function fail(msg) {
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+    setTimeout(function () { errEl.style.display = 'none'; }, 6000);
+  }
+
+  function isRom(name) {
+    return /\.(gba|gbc|gb|zip)$/i.test(name || '');
+  }
+
+  function loadRom(file) {
+    if (started) { location.reload(); return; }
+    if (!isRom(file.name)) { fail('请选择 .gba / .gbc / .gb / .zip 文件'); return; }
+    var core = /\.(gbc|gb)$/i.test(file.name) ? 'gb' : 'gba';
+    var url = URL.createObjectURL(file);
+    // 关键：这些必须在注入 loader.js 之前就位（loader.js 一执行就读）
+    window.EJS_player = '#game';
+    window.EJS_core = core;
+    window.EJS_gameUrl = url;
+    window.EJS_gameName = file.name;
+    window.EJS_pathtodata = DATA;
+    window.EJS_DEBUG_XX = true;      // data/ 下没有 emulator.min.js，必须走 src
+    window.EJS_startOnLoaded = true; // 自动开跑，不依赖隐藏按钮
+    window.EJS_language = 'zh-CN';
+    window.EJS_shaders = [];
+    window.EJS_ready = function () {
+      document.body.classList.add('playing');
+      started = true;
+    };
+    window.EJS_onGameStart = function () {
+      document.body.classList.add('playing');
+      started = true;
+    };
+    try {
+      var s = document.createElement('script');
+      s.src = DATA + 'loader.js';
+      s.onerror = function () { fail('引擎加载失败，请刷新重试'); };
+      document.body.appendChild(s);
+    } catch (e) { fail('启动出错：' + e.message); }
+  }
+
+  document.getElementById('pick').addEventListener('click', function () { fileEl.click(); });
+  fileEl.addEventListener('change', function () {
+    if (fileEl.files && fileEl.files[0]) loadRom(fileEl.files[0]);
+  });
+
+  document.getElementById('fs').addEventListener('click', function () {
+    var el = document.documentElement;
+    if (!document.fullscreenElement) {
+      (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
+    } else {
+      (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+    }
+  });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { e.preventDefault(); document.body.classList.add('drag'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { e.preventDefault(); document.body.classList.remove('drag'); });
+  });
+  window.addEventListener('drop', function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadRom(f);
+  });
+})();
+</script>
+</body>
+</html>

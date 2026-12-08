@@ -187,5 +187,14 @@ const PROJECTS = [
     links: [
       { label: "开机", url: "projects/pocket/" }
     ]
+  },
+  {
+    name: "GBA 精简版",
+    desc: "去掉机身和卡带架，只剩屏幕与按键，塞什么 ROM 就跑什么。",
+    status: "live",
+    year: "2026",
+    links: [
+      { label: "开跑", url: "projects/gba/" }
+    ]
   }
 ];
