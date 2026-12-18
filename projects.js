@@ -33,7 +33,7 @@ const PROJECTS = [
   },
   {
     name: "同人文猎手",
-    desc: "贴吧和 NGA 的同人文，搜得到，也存得下来。",
+    desc: "LOFTER 合集一键扒成 TXT，长篇自动按章合并。",
     status: "live",
     year: "2026",
     links: [
