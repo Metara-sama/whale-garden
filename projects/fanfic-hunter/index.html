@@ -73,6 +73,17 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-s
 .pvt button{margin-left:auto;border:1px solid var(--line);background:#fff;border-radius:8px;height:30px;
   padding:0 11px;font-size:12px;font-family:var(--ui);color:var(--ink2);cursor:pointer}
 .hidden{display:none!important}
+.svrow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line2)}
+.svdot{width:7px;height:7px;border-radius:50%;background:#d8d4cc;flex:0 0 auto}
+.svdot.on{background:#2f5d50}
+.svname{font-size:13.5px;flex:0 0 auto}
+.svport{font-size:10.5px;color:var(--ink3);font-family:var(--mono);flex:0 0 auto}
+.svdesc{font-size:11px;color:var(--ink3);flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.svbtn{margin-left:auto;height:29px;padding:0 11px;border:1px solid var(--line);background:#fff;
+  border-radius:8px;font-family:var(--ui);font-size:12px;color:var(--ink2);cursor:pointer;flex:0 0 auto}
+.svbtn:disabled{opacity:.4}
+.svbtn.all{margin-left:auto}
 .foot{margin-top:34px;font-size:11.5px;color:var(--ink3);line-height:1.8}
 </style>
 </head>
@@ -101,6 +112,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-s
   <div class="sec">已导出 <span id="fcount"></span></div>
   <div id="files"></div>
   <div id="pv"></div>
+
+  <div class="sec">本地服务 <span id="svcCount"></span><button id="svcAll" class="svbtn" style="margin-left:8px">全部启动</button></div>
+  <div id="svcs"></div>
 
   <div class="foot">
     贴吧 / NGA 等站点下一版再接。
@@ -235,9 +249,41 @@ function preview(name){
   }).catch(function(){});
 }
 
+function loadSvcs(){
+  api(API+"/api/services").then(function(r){
+    var list=r.services||[];
+    var box=$("svcs"); box.innerHTML="";
+    var up=0;
+    list.forEach(function(s){
+      if(s.up) up++;
+      var row=el("div","svrow");
+      row.appendChild(el("span","svdot"+(s.up?" on":"")));
+      row.appendChild(el("span","svname",s.name));
+      row.appendChild(el("span","svport",":"+s.port));
+      row.appendChild(el("span","svdesc",s.desc||""));
+      var b=el("button","svbtn", s.up?"重启":"启动");
+      b.type="button";
+      b.addEventListener("click",function(){ svcAct(s.id,b); });
+      row.appendChild(b);
+      box.appendChild(row);
+    });
+    $("svcCount").textContent = up+"/"+list.length+" 在线";
+  }).catch(function(){});
+}
+function svcAct(id,btn){
+  var t=btn.textContent;
+  btn.disabled=true; btn.textContent="…";
+  api(API+"/api/service",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({id:id})})
+  .then(function(r){ setTimeout(loadSvcs,1200); setTimeout(loadSvcs,4000); })
+  .catch(function(){ btn.disabled=false; btn.textContent=t; });
+}
+
+$("svcAll").addEventListener("click",function(){ svcAct("all",this); });
+
 $("go").addEventListener("click",start);
 $("q").addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); start(); } });
-api(API+"/api/ping").then(function(r){ if(r&&r.ok) loadFiles(); }).catch(function(){
+api(API+"/api/ping").then(function(r){ if(r&&r.ok){ loadFiles(); loadSvcs(); } }).catch(function(){
   note("err","连不上本地服务。先在手机终端跑：python3 server.py");
 });
 })();
