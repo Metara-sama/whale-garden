@@ -23,6 +23,15 @@ const SITE = {
    links: 一个或多个链接（在线玩、源码、文章……）            */
 const PROJECTS = [
   {
+    name: "后室 Level0 ·无限",
+    desc: "无限生成的后室迷宫，塞进 VR 盒子转着头走。",
+    status: "live",
+    year: "2026",
+    links: [
+      { label: "走进去", url: "projects/backrooms-vr/" }
+    ]
+  },
+  {
     name: "赛博棋牌室",
     desc: "八张桌子，接上 API 就能和会说话的 AI 打牌。",
     status: "live",
